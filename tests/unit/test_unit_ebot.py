@@ -6,6 +6,8 @@ edb/ebot/sanitizer.py (PromptSanitizer) — the prompt-injection and
 role-gating boundary in front of translated queries.
 """
 
+from typing import Any
+
 from edb.ebot.models import NLQuery, TranslationResult
 from edb.ebot.sanitizer import PromptSanitizer
 
@@ -117,3 +119,77 @@ class TestValidateTranslation:
         out = self.s.validate_translation(r, user_role="read_write")
         assert out is r
         assert out.error is None
+
+    def test_internal_tables_denied_for_non_admin(self):
+        """eDB's own users/blacklist/audit tables (``_edb_*``) are admin-only."""
+        queries: list[dict[str, Any]] = [
+            {"type": "sql", "action": "select", "table": "_edb_users"},
+            {"type": "sql", "action": "select", "limit": 5, "table": "_edb_users"},
+            {"type": "sql", "action": "select", "table": "_EDB_USERS"},
+            {"type": "sql", "action": "delete", "table": "_edb_audit_log", "where": {"id": 1}},
+            {"type": "sql", "action": "raw", "raw_sql": "SELECT password_hash FROM _edb_users"},
+            {"type": "sql", "action": "select", "table": "t", "where": {"x": ["_edb_users"]}},
+        ]
+        for role in ("read_only", "read_write"):
+            for query in queries:
+                r = TranslationResult(original_text="q", translated_query=query)
+                out = self.s.validate_translation(r, user_role=role)
+                assert out.error == "Permission denied: eDB internal tables require the admin role"
+                assert out.translated_query is None
+
+    def test_internal_tables_allowed_for_admin(self):
+        r = TranslationResult(
+            original_text="show all from _edb_users",
+            translated_query={"type": "sql", "action": "select", "table": "_edb_users"},
+        )
+        out = self.s.validate_translation(r, user_role="admin")
+        assert out is r
+
+    def test_names_containing_edb_inside_a_word_are_allowed(self):
+        r = TranslationResult(
+            original_text="show all from my_edb_notes",
+            translated_query={"type": "sql", "action": "select", "table": "my_edb_notes"},
+        )
+        out = self.s.validate_translation(r, user_role="read_only")
+        assert out is r
+
+    def test_read_only_cannot_write_through_raw_or_create_table(self):
+        queries: list[dict[str, Any]] = [
+            {"type": "sql", "action": "raw", "raw_sql": "DELETE FROM notes"},
+            {"type": "sql", "action": "raw", "raw_sql": "  insert into notes values (1)"},
+            {"type": "sql", "action": "raw", "raw_sql": "WITH x AS (SELECT 1) DELETE FROM notes"},
+            {"type": "sql", "action": "create_table", "table": "made_by_reader"},
+        ]
+        for query in queries:
+            r = TranslationResult(original_text="q", translated_query=query)
+            out = self.s.validate_translation(r, user_role="read_only")
+            assert out.error is not None and out.error.startswith("Permission denied:"), query
+
+    def test_raw_select_allowed_for_read_only_and_raw_write_for_writer(self):
+        select = TranslationResult(
+            original_text="q",
+            translated_query={"type": "sql", "action": "raw", "raw_sql": "SELECT 1"},
+        )
+        assert self.s.validate_translation(select, user_role="read_only") is select
+        delete = TranslationResult(
+            original_text="q",
+            translated_query={"type": "sql", "action": "raw", "raw_sql": "DELETE FROM notes"},
+        )
+        assert self.s.validate_translation(delete, user_role="read_write") is delete
+
+
+def test_list_tables_hides_internal_tables(db):
+    """'list tables' shows the same names as GET /sql/tables (no ``_``-prefixed tables)."""
+    from edb.ebot.translator import NLQueryTranslator
+    from edb.query.parser import QueryParser
+    from edb.query.planner import QueryPlanner
+
+    db.sql.execute_raw("CREATE TABLE notes (x TEXT)")
+    db.sql.execute_raw("CREATE TABLE _edb_users (x TEXT)")
+    translation = NLQueryTranslator().translate("list tables")
+    checked = PromptSanitizer().validate_translation(translation, user_role="read_only")
+    assert checked.error is None
+    assert checked.translated_query is not None
+    result = QueryPlanner(db).execute(QueryParser().parse(checked.translated_query))
+    names = sorted(row["name"] for row in result.data or [])
+    assert names == sorted(db.sql.list_tables()) == ["notes"]

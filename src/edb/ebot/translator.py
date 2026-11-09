@@ -45,7 +45,12 @@ class NLQueryTranslator:
                 translated_query={
                     "type": "sql",
                     "action": "raw",
-                    "raw_sql": "SELECT name FROM sqlite_master WHERE type='table'",
+                    # Same filter as RelationalStore.list_tables() (GET /sql/tables):
+                    # internal tables (``_kv``, ``_edb_users``, ...) are not listed.
+                    "raw_sql": (
+                        "SELECT name FROM sqlite_master WHERE type='table' "
+                        "AND name NOT LIKE '\\_%' ESCAPE '\\'"
+                    ),
                 },
                 confidence=0.9,
                 explanation="List all tables",
