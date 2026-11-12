@@ -95,6 +95,20 @@ class TestGraphEdges(unittest.TestCase):
         self.assertEqual(len(knows), 1)
         self.assertEqual(knows[0]["target_id"], "b")
 
+    def test_get_edges_both_filtered_by_relationship(self):
+        # The relationship filter must apply to outgoing edges too, not
+        # only to incoming ones (direction="both" is the API default).
+        self.g.add_edge("a", "b", "KNOWS")
+        self.g.add_edge("a", "c", "LIKES")
+        self.g.add_edge("c", "a", "KNOWS")
+        self.g.add_edge("b", "a", "LIKES")
+        knows = self.g.get_edges("a", direction="both", relationship="KNOWS")
+        self.assertEqual(
+            sorted((e["source_id"], e["target_id"]) for e in knows),
+            [("a", "b"), ("c", "a")],
+        )
+        self.assertTrue(all(e["relationship"] == "KNOWS" for e in knows))
+
     def test_delete_edge(self):
         e = self.g.add_edge("a", "b", "KNOWS")
         self.assertTrue(self.g.delete_edge(e["id"]))

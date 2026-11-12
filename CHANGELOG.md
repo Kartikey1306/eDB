@@ -4,6 +4,10 @@
 
 ### Fixed
 
+- `GraphStore.get_edges(node_id, direction="both", relationship=...)` (and
+  `GET /graph/nodes/{id}/edges?relationship=`, whose direction defaults to `both`) applies the
+  relationship filter to outgoing edges too. The query was `src = ? OR dst = ? AND relationship = ?`,
+  and `AND` binds tighter than `OR`, so every outgoing edge came back whatever its relationship.
 - `KeyValueStore.list_keys(prefix)` (and `GET /kv/keys?prefix=`, the `kv list` query) now matches the
   prefix literally. It used SQL `LIKE`, so `_` and `%` in the prefix acted as wildcards and ASCII
   letters matched case-insensitively: `user_` also returned `userX`, `users` and `User_2`. The scan is

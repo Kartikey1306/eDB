@@ -116,7 +116,9 @@ class GraphStore:
             query = "SELECT * FROM _graph_edges WHERE dst = ?"
             params = (node_id,)
         else:  # both
-            query = "SELECT * FROM _graph_edges WHERE src = ? OR dst = ?"
+            # Parenthesised: AND binds tighter than OR, so without them the
+            # relationship filter below would apply to incoming edges only.
+            query = "SELECT * FROM _graph_edges WHERE (src = ? OR dst = ?)"
             params = (node_id, node_id)
         if relationship is not None:
             query += " AND relationship = ?"

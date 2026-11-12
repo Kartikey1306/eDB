@@ -184,6 +184,27 @@ def test_graph_crud(app_client, admin_token):
     assert resp.json()["edge_count"] == 1
 
 
+def test_graph_edges_relationship_filter(app_client, admin_token):
+    h = {"Authorization": f"Bearer {admin_token}"}
+    ids = {}
+    for name in ("a", "b", "c"):
+        resp = app_client.post("/graph/nodes", json={"label": name}, headers=h)
+        ids[name] = resp.json()["id"]
+    for src, dst, rel in (("a", "b", "KNOWS"), ("a", "c", "LIKES"), ("c", "a", "KNOWS")):
+        resp = app_client.post("/graph/edges", json={
+            "source_id": ids[src], "target_id": ids[dst], "relationship": rel,
+        }, headers=h)
+        assert resp.status_code == 201
+
+    # direction defaults to "both"
+    resp = app_client.get(
+        f"/graph/nodes/{ids['a']}/edges", params={"relationship": "KNOWS"}, headers=h
+    )
+    assert resp.status_code == 200
+    edges = resp.json()["edges"]
+    assert sorted(e["relationship"] for e in edges) == ["KNOWS", "KNOWS"]
+
+
 def test_rbac_read_only_cannot_write(app_client, admin_token):
     app_client.post("/auth/register", json={
         "username": "reader", "password": "Reader@12345!", "role": "read_only",
