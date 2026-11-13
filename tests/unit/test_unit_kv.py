@@ -66,6 +66,23 @@ def test_get_expired_key_deletes_and_returns_none(kv_store):
     assert cur.fetchone()["c"] == 0
 
 
+def test_exists_is_true_for_a_key_whose_value_is_null(kv_store):
+    kv_store.set("k", None)
+
+    assert kv_store.get("k") is None
+    assert kv_store.exists("k") is True
+    assert kv_store.list_keys() == ["k"]
+
+
+def test_exists_is_false_for_missing_and_expired_keys(kv_store):
+    kv_store.set("gone", None, ttl=-1)
+
+    assert kv_store.exists("missing") is False
+    assert kv_store.exists("gone") is False
+    assert kv_store.count() == 0
+    assert kv_store.prune_expired() == 0  # exists() already removed it
+
+
 def test_get_many_empty_keys(kv_store):
     kv_store.set("k1", "v1")
     assert kv_store.get_many([]) == {}

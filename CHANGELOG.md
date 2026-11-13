@@ -8,6 +8,9 @@
   prefix literally. It used SQL `LIKE`, so `_` and `%` in the prefix acted as wildcards and ASCII
   letters matched case-insensitively: `user_` also returned `userX`, `users` and `User_2`. The scan is
   now a key range (`key >= prefix AND key < next`), which also uses the key index.
+- `KeyValueStore.exists(key)` (and the `kv exists` query) returns `True` for a key whose stored value
+  is JSON `null`. It was `get(key) is not None`, so `set("k", None)` followed by `exists("k")` returned
+  `False` while `list_keys()` and `count()` still reported the key.
 
 ### Changed
 

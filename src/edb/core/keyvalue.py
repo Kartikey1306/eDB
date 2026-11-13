@@ -89,7 +89,17 @@ class KeyValueStore:
         return cur.rowcount > 0
 
     def exists(self, key: str) -> bool:
-        return self.get(key) is not None
+        # Not `get(key) is not None`: a key whose stored value is JSON null
+        # exists, but get() returns None for it just as for a missing key.
+        row = self._e.execute(
+            "SELECT expires_at FROM _kv WHERE key = ?", (key,)
+        ).fetchone()
+        if row is None:
+            return False
+        if self._is_expired(row["expires_at"]):
+            self.delete(key)
+            return False
+        return True
 
     def list_keys(self, prefix: str = "") -> list[str]:
         now = time.time()
